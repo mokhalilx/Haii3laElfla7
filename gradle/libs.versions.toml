@@ -1,0 +1,22 @@
+[versions]
+appcompat = "1.7.0"
+browser = "1.8.0"
+material = "1.12.0"
+recyclerview = "1.3.2"
+room = "2.6.1"
+guava = "33.3.1-android"
+leakcanary = "2.14"
+time4j = "4.8-2021a"
+
+[libraries]
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
+androidx-recyclerview = { module = "androidx.recyclerview:recyclerview", version.ref = "recyclerview" }
+androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+androidx-viewpager = { module = "androidx.viewpager:viewpager", version = "1.0.0" }
+better-link-movement-method = { module = "com.github.saket:Better-Link-Movement-Method", version = "v2.2.0" }
+google-android-material = { module = "com.google.android.material:material", version.ref = "material" }
+google-guava-android = { module = "com.google.guava:guava", version.ref = "guava" }
+leakcanary-android = { module = "com.squareup.leakcanary:leakcanary-android", version.ref = "leakcanary" }
+time4j-android = { module = "net.time4j:time4j-android", version.ref = "time4j" }
