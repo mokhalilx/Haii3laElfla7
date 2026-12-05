@@ -19,7 +19,14 @@ public class BootReceiver extends BroadcastReceiver {
 
   @Override
   public void onReceive(Context context, Intent intent) {
-    if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+    String action = intent.getAction();
+    // Boot, clock / time zone change, app update and exact-alarm permission change all
+    // invalidate or drop the alarm chain, so re-arm it.
+    if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+        || Intent.ACTION_TIME_CHANGED.equals(action)
+        || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+        || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+        || "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(action)) {
       if (NotifUtils.hasNotifPerm()) {
         Log.i(TAG, "Starting " + PrayerNotifySvc.TAG);
         PrayerNotifySvc.reset(true);
