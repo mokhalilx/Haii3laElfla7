@@ -229,7 +229,14 @@ public class PrayerTimeActivity extends BaseActivity {
   @Override
   public AlertDialog createDialog(String tag, AlertDialogFragment dialogFragment) {
     if (TAG_BATTERY_OPT.equals(tag)) {
-      Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+      // The direct request needs REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, which Google Play
+      // restricts. Use it only in the GitHub build; otherwise open the settings list.
+      Intent intent =
+          BuildConfig.GH_VERSION
+              ? new Intent(
+                  Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                  android.net.Uri.parse("package:" + getPackageName()))
+              : new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
       return new Builder(this)
           .setTitle(R.string.battery_optimization)
           .setMessage(R.string.battery_optimization_detail)
