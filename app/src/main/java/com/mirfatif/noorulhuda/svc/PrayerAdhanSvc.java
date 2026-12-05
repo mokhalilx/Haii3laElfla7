@@ -1,14 +1,15 @@
 package com.mirfatif.noorulhuda.svc;
 
 import static androidx.core.app.NotificationManagerCompat.IMPORTANCE_DEFAULT;
-import static com.mirfatif.noorulhuda.prayer.PrayerData.getPrayerData;
 import static com.mirfatif.noorulhuda.prefs.MySettings.SETTINGS;
 import static com.mirfatif.noorulhuda.svc.PrayerNotifySvc.EXTRA_PRAYER;
+import static com.mirfatif.noorulhuda.svc.PrayerNotifySvc.EXTRA_PRAYER_TIME;
 
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -62,7 +63,21 @@ public class PrayerAdhanSvc extends Service
     }
 
     mPrayer = prayer;
+    mPrayerTime = intent.getLongExtra(EXTRA_PRAYER_TIME, -1);
     createNotification();
+
+    // We were started with startForegroundService(). Go foreground right away, before any
+    // file or MediaPlayer work, so the system does not kill us and the process is protected.
+    if (mNotifBuilder != null) {
+      if (VERSION.SDK_INT >= VERSION_CODES.Q) {
+        startForeground(
+            ADHAN_NOTIF_ID,
+            mNotifBuilder.build(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+      } else {
+        startForeground(ADHAN_NOTIF_ID, mNotifBuilder.build());
+      }
+    }
 
     if (!SETTINGS.getPrayerAdhan(prayer)) {
       showFinalNotification(false);
@@ -85,6 +100,7 @@ public class PrayerAdhanSvc extends Service
 
   private NotificationCompat.Builder mNotifBuilder;
   private int mPrayer;
+  private long mPrayerTime;
   private MediaPlayer mMediaPlayer;
 
   public static final String ADHAN_FILE = "adhan.mp3";
@@ -126,7 +142,7 @@ public class PrayerAdhanSvc extends Service
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setSmallIcon(R.drawable.notification_icon)
             .setShowWhen(true)
-            .setWhen(getPrayerData().times[mPrayer])
+            .setWhen(mPrayerTime > 0 ? mPrayerTime : System.currentTimeMillis())
             .setContentTitle(getString(NAMES[mPrayer]))
             .setContentText(SETTINGS.getCityName())
             .setGroup(getString(R.string.prayer_notification_group))
@@ -189,9 +205,6 @@ public class PrayerAdhanSvc extends Service
       }
       if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
         mMediaPlayer.start();
-        if (mNotifBuilder != null) {
-          startForeground(ADHAN_NOTIF_ID, mNotifBuilder.build());
-        }
         return;
       }
     }
