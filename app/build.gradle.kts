@@ -1,9 +1,20 @@
-plugins { id("apk-conventions") }
+plugins {
+  id("com.android.application")
+  id("org.jetbrains.kotlin.android")
+}
 
 android {
   namespace = "com.mirfatif.noorulhuda"
+  compileSdk = 35
+
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
 
   defaultConfig {
+    minSdk = 24
+    targetSdk = 35
     applicationId = namespace
     versionCode = 107
     versionName = "v1.07"
@@ -13,6 +24,10 @@ android {
   }
 
   buildTypes {
+    release {
+      // Signed with the debug key so a release build installs without a private keystore.
+      signingConfig = signingConfigs.getByName("debug")
+    }
     debug {
       applicationIdSuffix = ".debug"
       versionNameSuffix = "-debug"
@@ -21,7 +36,10 @@ android {
 
   packaging.jniLibs.useLegacyPackaging = true // Extract JNI libs from APK
 
-  buildFeatures { viewBinding = true }
+  buildFeatures {
+    viewBinding = true
+    buildConfig = true
+  }
 }
 
 dependencies {
@@ -47,4 +65,11 @@ dependencies {
   implementation(libs.google.guava.android)
 
   debugImplementation(libs.leakcanary.android)
+}
+
+kotlin {
+  compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    optIn.add("kotlin.time.ExperimentalTime")
+  }
 }
