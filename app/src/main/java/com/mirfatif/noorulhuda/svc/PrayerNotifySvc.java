@@ -22,6 +22,7 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationCompat.Builder;
 import androidx.core.app.NotificationCompat.DecoratedCustomViewStyle;
 import androidx.core.app.NotificationManagerCompat;
+import com.mirfatif.noorulhuda.AlarmReceiver;
 import com.mirfatif.noorulhuda.App;
 import com.mirfatif.noorulhuda.BootReceiver;
 import com.mirfatif.noorulhuda.R;
@@ -48,6 +49,8 @@ public class PrayerNotifySvc extends Service {
   public static final String EXTRA_PRAYER = APPLICATION_ID + ".extra.PRAYER";
   private static final String EXTRA_POST_PRAYER_TIME = APPLICATION_ID + ".extra.POST_PRAYER_TIME";
   public static final String EXTRA_RUN_FG = APPLICATION_ID + ".extra.RUN_FG";
+  public static final String EXTRA_PRAYER_TIME = APPLICATION_ID + ".extra.PRAYER_TIME";
+  private static final String EXTRA_FROM_ALARM = APPLICATION_ID + ".extra.FROM_ALARM";
 
   private static final Object LOCK = new Object();
   private Future<?> mFuture;
@@ -70,7 +73,13 @@ public class PrayerNotifySvc extends Service {
     WidgetProvider.reset();
 
     synchronized (LOCK) {
-      PendingIntent pi = createIntent(true, null, null);
+      PendingIntent pi = createIntent(true, null, null, null);
+      if (pi != null) {
+        AlarmUtils.cancel(pi);
+        pi.cancel();
+      }
+      // Alarm set by an older version of the app targeted the service directly.
+      pi = createLegacyIntent();
       if (pi != null) {
         AlarmUtils.cancel(pi);
         pi.cancel();
@@ -96,6 +105,8 @@ public class PrayerNotifySvc extends Service {
 
     holdWakeLock();
 
+    boolean fromAlarm = intent != null && intent.getBooleanExtra(EXTRA_FROM_ALARM, false);
+    Intent adhanIntent = null;
     PostPrayerNotif ppn = null;
     if (intent != null) {
       long ppTime;
@@ -103,20 +114,43 @@ public class PrayerNotifySvc extends Service {
       if ((ppTime = intent.getLongExtra(EXTRA_POST_PRAYER_TIME, -1)) > 0) {
         ppn = new PostPrayerNotif(ppTime, prayer);
       } else if (prayer >= 0 && NotifUtils.hasNotifPerm()) {
-        startService(new Intent(App.getCxt(), PrayerAdhanSvc.class).putExtra(EXTRA_PRAYER, prayer));
+        adhanIntent =
+            new Intent(App.getCxt(), PrayerAdhanSvc.class)
+                .putExtra(EXTRA_PRAYER, prayer)
+                .putExtra(EXTRA_PRAYER_TIME, intent.getLongExtra(EXTRA_PRAYER_TIME, -1));
       }
     }
     PostPrayerNotif postPrayerNotif = ppn;
 
-    try {
-      mFuture = Utils.runBg(() -> create(runFgSvc, postPrayerNotif));
-      if (runFgSvc) {
-        return Service.START_STICKY;
+    // Re-arm the next alarm first (on the background thread), then start the adhan, so that
+    // a failure or kill during playback cannot break the alarm chain.
+    mFuture = Utils.runBg(() -> create(runFgSvc, postPrayerNotif, fromAlarm));
+
+    if (adhanIntent != null) {
+      if (VERSION.SDK_INT >= VERSION_CODES.O) {
+        startForegroundService(adhanIntent);
       } else {
-        return Service.START_NOT_STICKY;
+        startService(adhanIntent);
       }
-    } finally {
-      releaseWakeLock();
+    }
+
+    // The wake lock is released by create() (or expires after 10 seconds).
+    return runFgSvc ? Service.START_STICKY : Service.START_NOT_STICKY;
+  }
+
+  /** Called by {@link com.mirfatif.noorulhuda.AlarmReceiver}. */
+  public static void startFromAlarm(Intent alarmIntent) {
+    Intent intent = new Intent(App.getCxt(), PrayerNotifySvc.class).setAction(ACTION_RESCHEDULE);
+    if (alarmIntent.getExtras() != null) {
+      intent.putExtras(alarmIntent.getExtras());
+    }
+    intent.putExtra(EXTRA_FROM_ALARM, true);
+    if (VERSION.SDK_INT >= VERSION_CODES.O) {
+      // Must call startForeground() soon. onStartCommand() does it via showNotif().
+      intent.putExtra(EXTRA_RUN_FG, true);
+      App.getCxt().startForegroundService(intent);
+    } else {
+      App.getCxt().startService(intent);
     }
   }
 
@@ -177,15 +211,39 @@ public class PrayerNotifySvc extends Service {
   private PrayerData mData;
   private static final int DELAY = 1000;
 
-  private void create(boolean runFgSvc, PostPrayerNotif postPrayerNotif) {
+  private void create(boolean runFgSvc, PostPrayerNotif postPrayerNotif, boolean fromAlarm) {
+    try {
+      create2(runFgSvc, postPrayerNotif, fromAlarm);
+    } finally {
+      releaseWakeLock();
+    }
+  }
+
+  private void create2(boolean runFgSvc, PostPrayerNotif postPrayerNotif, boolean fromAlarm) {
     synchronized (LOCK) {
       try {
-        LOCK.wait(DELAY);
+        // The 1 second debounce is only for UI-triggered resets. A fired alarm must not wait.
+        if (!fromAlarm) {
+          LOCK.wait(DELAY);
+        }
       } catch (InterruptedException ignored) {
         return;
       }
 
       mData = getPrayerData();
+
+      if (fromAlarm) {
+        // Guard against an alarm that fired a few ms early: the prayer would still be "next".
+        long early = mData.nextPrayerTime - System.currentTimeMillis();
+        if (early > 0 && early <= DELAY) {
+          try {
+            LOCK.wait(early + 50);
+          } catch (InterruptedException ignored) {
+            return;
+          }
+          mData = getPrayerData();
+        }
+      }
 
       if (!runFgSvc && mData.nextAlarm == null) {
         // We don't have to show persistent notification and there's
@@ -304,6 +362,7 @@ public class PrayerNotifySvc extends Service {
     Integer alarmPrayer = null;
     long triggerAt;
     Long ppnTriggerAt = null;
+    Long prayerTime = null;
 
     if (postPrayerNotif != null) {
       // Last alarm was set to show post-prayer notification.
@@ -325,6 +384,7 @@ public class PrayerNotifySvc extends Service {
       }
 
       if (alarmPrayer != null) {
+        prayerTime = triggerAt;
         // There's a prayer number set to notify on.
         long triggerWithOffset = triggerAt + SETTINGS.getPrayerNotifyOffset(alarmPrayer) * 60000L;
         if (triggerWithOffset < triggerAt) {
@@ -361,14 +421,16 @@ public class PrayerNotifySvc extends Service {
     }
 
     if (!Thread.interrupted()) {
-      PendingIntent pi = createIntent(false, alarmPrayer, ppnTriggerAt);
+      PendingIntent pi = createIntent(false, alarmPrayer, ppnTriggerAt, prayerTime);
       AlarmUtils.setAlarmClock(triggerAt, pi, TAG);
     }
   }
 
-  private PendingIntent createIntent(boolean cancel, Integer alarmPrayer, Long ppnTriggerAt) {
+  private PendingIntent createIntent(
+      boolean cancel, Integer alarmPrayer, Long ppnTriggerAt, Long prayerTime) {
     // For cancellation Intent#filterEquals() must be true, so using a unique action.
-    Intent intent = new Intent(App.getCxt(), this.getClass()).setAction(ACTION_RESCHEDULE);
+    Intent intent =
+        new Intent(App.getCxt(), AlarmReceiver.class).setAction(AlarmReceiver.ACTION_ALARM);
 
     if (alarmPrayer != null) {
       intent.putExtra(EXTRA_PRAYER, alarmPrayer);
@@ -376,7 +438,16 @@ public class PrayerNotifySvc extends Service {
     if (ppnTriggerAt != null) {
       intent.putExtra(EXTRA_POST_PRAYER_TIME, ppnTriggerAt);
     }
-    return PendingIntent.getService(App.getCxt(), WIDGET_NOTIF_ID, intent, getPiFlags(cancel));
+    if (prayerTime != null) {
+      intent.putExtra(EXTRA_PRAYER_TIME, prayerTime);
+    }
+    return PendingIntent.getBroadcast(App.getCxt(), WIDGET_NOTIF_ID, intent, getPiFlags(cancel));
+  }
+
+  /** The alarm PendingIntent used before alarms were routed through AlarmReceiver. */
+  private PendingIntent createLegacyIntent() {
+    Intent intent = new Intent(App.getCxt(), this.getClass()).setAction(ACTION_RESCHEDULE);
+    return PendingIntent.getService(App.getCxt(), WIDGET_NOTIF_ID, intent, getPiFlags(true));
   }
 
   private final WakeLock mWakeLock;
