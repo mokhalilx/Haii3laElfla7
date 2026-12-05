@@ -1025,7 +1025,12 @@ public enum MySettings {
   }
 
   public boolean shouldAskToExcBatteryOpt() {
-    return getShowWidgetNotif() && getBoolPref(R.string.pref_prayer_ask_to_exclude_batt_opt_nb_key);
+    boolean adhan = false;
+    for (int i = 0; i < 6; i++) {
+      adhan |= getPrayerAdhan(i);
+    }
+    return (getShowWidgetNotif() || adhan)
+        && getBoolPref(R.string.pref_prayer_ask_to_exclude_batt_opt_nb_key);
   }
 
   public void doNotAskToExcBatteryOpt() {
