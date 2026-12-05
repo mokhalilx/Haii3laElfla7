@@ -1,20 +1,28 @@
 pluginManagement {
   repositories {
-    mavenLocal()
-    mavenCentral()
     google()
+    mavenCentral()
     gradlePluginPortal()
+  }
+}
+
+dependencyResolutionManagement {
+  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+  repositories {
+    google()
+    mavenCentral()
     maven { setUrl("https://jitpack.io") }
   }
-
-  includeBuild("${System.getenv("JAVA_LIBS_DIR")!!}/build_logic")
 }
 
-plugins { id("settings-conventions") }
+rootProject.name = "NoorUlHuda"
 
-with(IncludeHelper(settings)) {
-  include(":app")
-  includeAndSetDir(":adhan", "adhan.kotlin.dir", null)
+include(":app")
 
-  printProjectStatus()
-}
+// Prayer time library: git submodule (run `git submodule update --init`).
+include(":adhan")
+
+project(":adhan").projectDir = file("adhan-kotlin/adhan")
+
+// The submodule's own build file needs private build logic; use a standalone one instead.
+project(":adhan").buildFileName = "../../build-fix/adhan.gradle.kts"
